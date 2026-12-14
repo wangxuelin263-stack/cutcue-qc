@@ -29,7 +29,7 @@ def _parser():
     parser.add_argument("video", nargs="?", type=Path, help="local video file")
     parser.add_argument("--srt", type=Path, help="UTF-8 SubRip file")
     parser.add_argument("--lang", choices=("en", "zh"), default="en", help="report language")
-    parser.add_argument("--silence", type=_seconds, default=0.8, help="minimum quiet seconds")
+    parser.add_argument("--silence", type=_seconds, default=0.8, help="minimum quiet or uncovered audio seconds")
     parser.add_argument("--black", type=_seconds, default=0.3, help="minimum near-black seconds")
     parser.add_argument("--freeze", type=_seconds, default=2.0, help="minimum still seconds")
     parser.add_argument("--max-cps", type=_seconds, default=12.0, help="characters per second")

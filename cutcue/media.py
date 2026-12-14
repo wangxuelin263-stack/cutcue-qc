@@ -27,6 +27,14 @@ _MESSAGES = {
         "All audio channels are quiet (below -45 dB).",
         "Listen for a dropped line or an intentional pause.",
     ),
+    "audio_head_gap": (
+        "The audio track starts after the picture begins.",
+        "Check the first line of narration and the audio track's position on the timeline.",
+    ),
+    "audio_tail_gap": (
+        "The audio track ends before the picture does.",
+        "Check the last line of narration and the audio export range.",
+    ),
     "near_clip": (
         "A decoded sample peak exceeds -0.1 dBFS.",
         "Listen for distortion and check headroom. A high peak alone does not prove clipping.",
@@ -48,6 +56,14 @@ _ZH_MESSAGES = {
     "silence": (
         "所有声道的电平均低于 -45 dB。",
         "回听这段，确认旁白是否缺失，或是否需要保留停顿。",
+    ),
+    "audio_head_gap": (
+        "音轨晚于画面开始，片头有一段没有音轨。",
+        "检查第一句旁白是否完整，以及音轨起点是否对齐。",
+    ),
+    "audio_tail_gap": (
+        "音轨早于画面结束，片尾有一段没有音轨。",
+        "检查最后一句旁白是否完整，以及音频导出范围是否覆盖片尾。",
     ),
     "near_clip": (
         "解码后的音频采样峰值超过 -0.1 dBFS。",
@@ -76,7 +92,7 @@ def _run(tool: str, args: list[str], timeout: int) -> subprocess.CompletedProces
     return result
 
 
-def _probe(path: Path) -> tuple[dict, dict, dict | None, float]:
+def _probe(path: Path) -> tuple[dict, dict, dict | None, float, float | None]:
     entries = (
         "stream=index,codec_type,width,height,sample_rate,avg_frame_rate,"
         "r_frame_rate,start_time,duration:stream_disposition=attached_pic:"
@@ -111,7 +127,34 @@ def _probe(path: Path) -> tuple[dict, dict, dict | None, float]:
         "duration": duration, "width": video["width"], "height": video["height"],
         "fps": round(fps, 3), "has_audio": audio is not None,
     }
-    return metadata, video, audio, video_end
+    return metadata, video, audio, video_end, origin if "start_time" in container else None
+
+
+def _check_audio_coverage(spans: dict, video: dict, audio: dict,
+                          origin: float | None, video_end: float) -> None:
+    """silencedetect only sees decoded samples. Check the track edges separately."""
+    if origin is None or "start_time" not in video or "start_time" not in audio:
+        return
+    video_start = float(video["start_time"]) - origin
+    audio_start = float(audio["start_time"]) - origin
+    if not all(map(math.isfinite, (video_start, audio_start, video_end))):
+        return
+    if audio_start > video_start:
+        spans["audio_head_gap"].append((video_start, min(audio_start, video_end)))
+
+    # A container duration cannot establish where either stream ends.
+    video_duration = float(video.get("duration", 0))
+    audio_duration = float(audio.get("duration", 0))
+    if not all(math.isfinite(d) and d > 0 for d in (video_duration, audio_duration)):
+        return
+    audio_end = audio_start + audio_duration
+    if audio_end < video_end:
+        spans["audio_tail_gap"].append((max(audio_end, video_start), video_end))
+
+    # Codec padding or a partial last peak window may extend past the track.
+    for code in ("silence", "near_clip"):
+        spans[code] = [(max(start, audio_start), min(end, audio_end))
+                       for start, end in spans[code]]
 
 
 def _intervals(log: str, video_end: float, window: float):
@@ -153,13 +196,16 @@ def inspect_media(
     freeze_seconds: float = 2.0, language: str = "en",
 ) -> tuple[dict, list[dict]]:
     """Inspect the first regular video and first audio stream. Files stay local."""
-    thresholds = {"silence": silence_seconds, "black": black_seconds, "freeze": freeze_seconds}
+    thresholds = {
+        "silence": silence_seconds, "audio_head_gap": silence_seconds,
+        "audio_tail_gap": silence_seconds, "black": black_seconds, "freeze": freeze_seconds,
+    }
     if any(not math.isfinite(t) or t <= 0 for t in thresholds.values()):
         raise ValueError("Detection thresholds must be finite positive seconds.")
     path = Path(path).resolve()
     if not path.is_file():
         raise ValueError(f"Expected a local video file: {path.name}")
-    meta, video, audio, video_end = _probe(path)
+    meta, video, audio, video_end, origin = _probe(path)
     # Include the final frame of still shots, then apply the exact duration
     # threshold after pairing transitions. FFmpeg emits frame *start* times.
     frame_seconds = 1 / meta["fps"] if meta["fps"] else 0
@@ -191,6 +237,8 @@ def inspect_media(
     spans = _intervals(log, video_end, window)
     if audio is None:
         spans["no_audio"].append((0.0, meta["duration"]))
+    else:
+        _check_audio_coverage(spans, video, audio, origin, video_end)
 
     issues = []
     messages = _ZH_MESSAGES if language == "zh" else _MESSAGES

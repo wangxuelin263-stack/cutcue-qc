@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Warn when the first audio track starts late or ends early. Track gaps are separate from quiet samples and use the same `--silence` threshold. The end check runs only when both stream durations are available.
+
 ## 0.1.0 — 2026-12-14
 
 Initial public version.

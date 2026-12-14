@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cutcue.media import inspect_media
+from cutcue.media import _check_audio_coverage, inspect_media
 
 
 class InputTests(unittest.TestCase):
@@ -24,6 +24,19 @@ class InputTests(unittest.TestCase):
     def test_missing_probe(self, _):
         with self.assertRaisesRegex(RuntimeError, "ffprobe"):
             inspect_media(Path(__file__))
+
+    def test_unknown_track_timing_does_not_imply_a_gap(self):
+        complete = {"start_time": "2", "duration": "1"}
+        for video, audio, origin in (
+            (complete, {"duration": "1"}, 2),
+            ({"start_time": "2"}, complete, 2),
+            (complete, {"start_time": "2"}, 2),
+            (complete, complete, None),
+        ):
+            with self.subTest(video=video, audio=audio, origin=origin):
+                spans = {"audio_head_gap": [], "audio_tail_gap": []}
+                _check_audio_coverage(spans, video, audio, origin, 4)
+                self.assertFalse(any(spans.values()))
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
@@ -83,6 +96,36 @@ class MediaTests(unittest.TestCase):
         self.assertEqual([i["code"] for i in issues], ["silence"])
         self.assertAlmostEqual(issues[0]["start"], 0.4, places=2)
         self.assertAlmostEqual(issues[0]["end"], 2.4, places=2)
+
+    def test_short_aac_track(self):
+        self.path = self.path.with_suffix(".mp4")
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=4",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-c:v", "mpeg4", "-c:a", "aac", str(self.path),
+        ], check=True, timeout=30)
+        _, issues = inspect_media(self.path)
+        self.assertEqual([i["code"] for i in issues], ["audio_tail_gap"])
+        self.assertAlmostEqual(issues[0]["start"], 1, delta=0.03)
+        self.assertAlmostEqual(issues[0]["end"], 4, places=2)
+        self.assertEqual(inspect_media(self.path, silence_seconds=3.1)[1], [])
+
+    def test_track_gaps_and_quiet_samples_are_distinct(self):
+        self.path = self.path.with_suffix(".mov")
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=4",
+            "-itsoffset", "1", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono:d=2",
+            "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(self.path),
+        ], check=True, timeout=30)
+        _, issues = inspect_media(self.path, silence_seconds=1, language="zh")
+        self.assertEqual([(i["code"], i["start"], i["end"]) for i in issues], [
+            ("audio_head_gap", 0, 1), ("silence", 1, 3), ("audio_tail_gap", 3, 4),
+        ])
+        for i in issues:
+            self.assertIn("。", i["message"])
+            self.assertIn("。", i["hint"])
+        _, fewer = inspect_media(self.path, silence_seconds=1.1)
+        self.assertEqual([i["code"] for i in fewer], ["silence"])
 
     def test_disallow_playlist(self):
         self.render("testsrc2=s=64x64:r=10:d=1")

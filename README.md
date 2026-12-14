@@ -48,6 +48,7 @@ The demo needs FFmpeg with libx264 and AAC encoding. It creates a synthetic eigh
 | Near-black picture | ≥98% of pixels near black for 0.3 s | `--black 0.3` |
 | Frozen picture | FFmpeg frame difference under −60 dB for 2 s | `--freeze 2` |
 | Silence | All channels under −45 dB for 0.8 s | `--silence 0.8` |
+| Audio coverage | The audio track starts at least 0.8 s late or ends at least 0.8 s early. Requires known start times and, for the tail, both stream durations | `--silence 0.8` |
 | Peak or missing audio | Decoded sample peak above −0.1 dBFS in ~100 ms windows, or no audio track | Review by ear |
 | Reading speed | Over 12 visible, non-space characters/s | `--max-cps 12` |
 | Line width | Over 38 columns, wide and full-width characters count as two | `--max-columns 38` |
