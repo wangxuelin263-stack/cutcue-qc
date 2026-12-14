@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cutcue-qc"
+version = "0.1.0"
+description = "Offline checks for short videos and SRT subtitles with a seekable review report."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["video", "ffmpeg", "srt", "subtitles", "quality-control"]
+
+[project.scripts]
+cutcue = "cutcue.cli:main"
+
+[project.urls]
+Source = "https://github.com/wangxuelin263-stack/cutcue-qc"
+Issues = "https://github.com/wangxuelin263-stack/cutcue-qc/issues"
+
+[tool.setuptools]
+packages = ["cutcue"]
